@@ -1,0 +1,23 @@
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.env
+.env.*
+
+# Uploaded data
+backend/uploads/*
+!backend/uploads/.gitkeep
+
+# Model files
+*.pth
+*.pt
+*.h5
+
+# React
+node_modules/
+dist/
+
+# IDE
+.vscode/
