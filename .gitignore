@@ -21,3 +21,17 @@ dist/
 
 # IDE
 .vscode/
+
+# Machine learning dataset
+/dataset/
+
+# Trained model weights
+*.pth
+*.pt
+
+# Environment variables
+.env
+
+# Python cache
+__pycache__/
+*.pyc
