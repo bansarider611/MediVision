@@ -1,0 +1,14 @@
+{
+    "total_predictions": 618,
+    "correct_predictions": 539,
+    "incorrect_predictions": 79,
+    "false_positives": 70,
+    "false_negatives": 9,
+    "average_confidence_correct": 0.9398804428676617,
+    "average_confidence_incorrect": 0.760742637163759,
+    "average_confidence_false_positive": 0.768477303641183,
+    "average_confidence_false_negative": 0.7005841201171279,
+    "errors_confidence_above_90": 22,
+    "errors_confidence_above_95": 12,
+    "errors_confidence_above_99": 5
+}
