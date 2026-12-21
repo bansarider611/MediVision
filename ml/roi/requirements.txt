@@ -1,0 +1,5 @@
+# Additional dependencies for ROI research
+# Requires the existing MediVision ML environment
+
+torchxrayvision==1.5.7
+scikit-image==0.26.0

@@ -39,3 +39,8 @@ __pycache__/
 /ml/checkpoints/
 # Generated Grad-CAM visualizations
 /backend/gradcam/test_outputs/
+
+# Anatomical ROI experiments
+/ml/roi/checkpoints/
+/ml/roi/test_outputs/
+/ml/roi/evaluation/
