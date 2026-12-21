@@ -1,0 +1,15 @@
+node_modules
+dist
+dist-ssr
+*.local
+.env
+.env.*
+!.env.example
+*.tsbuildinfo
+.DS_Store
+npm-debug.log*
+# Never commit datasets or model checkpoints
+*.pt
+*.pth
+*.onnx
+*.ckpt
