@@ -22,6 +22,7 @@ export interface GradCAMResponse {
 
 /** Complete response from POST /analyze. */
 export interface AnalysisResponse {
+  analysis_id: string | null
   prediction: PredictionClass
   confidence: number
   probabilities: ClassProbabilities
@@ -32,6 +33,8 @@ export interface AnalysisResponse {
 
 /** Normalized prediction used by the frontend. */
 export interface PredictionResult {
+  analysisId?: string | null
+
   label: string
   confidence: number | null
   gradcamUrl: string | null
@@ -45,7 +48,7 @@ export interface PredictionResult {
   disclaimer?: string
 }
 
-/** Analysis record stored in the current session. */
+/** Full analysis available in the current session. */
 export interface AnalysisRecord {
   id: string
   createdAt: number
@@ -56,6 +59,45 @@ export interface AnalysisRecord {
   imageUrl: string
   result: PredictionResult
 }
+
+/** Persistent metadata returned by GET /history. */
+export interface SavedAnalysis {
+  id: string
+  prediction: PredictionClass
+  confidence: number
+  probabilities: ClassProbabilities
+  processing_time_ms: number
+  heatmap_available: boolean
+  image_width: number
+  image_height: number
+  created_at: string
+
+  file_name: string | null
+  images_available: boolean
+  thumbnail_url: string | null
+}
+
+/** Paginated database history response. */
+export interface HistoryResponse {
+  total: number
+  skip: number
+  limit: number
+  items: SavedAnalysis[]
+}
+
+/** Delete endpoint response. */
+export interface DeleteHistoryResponse {
+  id: string
+  message: string
+}
+
+/** History loading status. */
+export type HistoryStatus =
+  | 'idle'
+  | 'loading'
+  | 'ready'
+  | 'disabled'
+  | 'error'
 
 /** Backend connectivity status. */
 export type BackendStatus =

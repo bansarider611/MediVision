@@ -10,7 +10,6 @@ const configuredBase = (
   env.VITE_API_BASE_URL ?? ''
 ).trim().replace(/\/+$/, '')
 
-
 /**
  * Allow HTTPS URLs and local HTTP development servers.
  */
@@ -57,6 +56,9 @@ export const apiConfig = {
   healthPath:
     env.VITE_API_HEALTH_PATH ?? '/',
 
+  historyPath:
+    env.VITE_API_HISTORY_PATH ?? '/history',
+
   fileField:
     env.VITE_API_FILE_FIELD ?? 'file',
 
@@ -76,7 +78,6 @@ export const isApiConfigured =
 
 
 // Existing response adapter keys
-// Retained until the API parser is updated.
 
 export const responseKeys = {
   label: ['prediction', 'predicted_class', 'label', 'class'],

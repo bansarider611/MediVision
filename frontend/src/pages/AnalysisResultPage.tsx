@@ -1,4 +1,3 @@
-
 import { useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import {
@@ -17,7 +16,7 @@ import { Disclaimer } from '@/components/ui/Disclaimer'
 import { EmptyState } from '@/components/ui/EmptyState'
 import { CompareSlider } from '@/components/xray/CompareSlider'
 
-import { useAnalyses } from '@/features/analysis/analysis-context'
+import { useRestoredAnalysis } from '@/hooks/useRestoredAnalysis'
 import { useDocumentTitle } from '@/hooks/useDocumentTitle'
 import { limitations } from '@/features/landing/data/content'
 
@@ -34,10 +33,39 @@ export default function AnalysisResultPage() {
   useDocumentTitle('Analysis result')
 
   const { analysisId = '' } = useParams()
-  const { getAnalysis } = useAnalyses()
-  const analysis = getAnalysis(analysisId)
+  const {
+    analysis,
+    loading,
+    error,
+  } = useRestoredAnalysis(analysisId)
 
   const [position, setPosition] = useState(50)
+
+  if (loading) {
+    return (
+      <div className="space-y-8">
+        <PageHeader title="Analysis result" />
+
+        <div
+          role="status"
+          className="border border-abyss/15 p-12 text-center"
+        >
+          <div
+            aria-hidden="true"
+            className="mx-auto mb-4 size-8 animate-spin rounded-full border-2 border-abyss/20 border-t-abyss"
+          />
+
+          <p className="font-medium text-abyss">
+            Restoring saved analysis...
+          </p>
+
+          <p className="mt-2 text-sm text-ink-soft">
+            Retrieving your X-ray and AI results.
+          </p>
+        </div>
+      </div>
+    )
+  }
 
   if (!analysis) {
     return (
@@ -47,7 +75,7 @@ export default function AnalysisResultPage() {
         <EmptyState
           icon={FileQuestion}
           title="No prediction available."
-          description="This analysis isn’t in the current session. Frontend results are held in browser memory only and are cleared when the page is reloaded."
+          description={error ?? 'This analysis is not available.'}
           action={
             <div className="flex flex-wrap gap-3">
               <ButtonLink to="/app/analyze" arrow>

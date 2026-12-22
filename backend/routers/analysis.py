@@ -1,4 +1,4 @@
-import base64
+
 import logging
 import time
 
@@ -7,22 +7,35 @@ from fastapi import (
     UploadFile,
     File,
     Request,
-    HTTPException
+    Response,
+    HTTPException,
 )
 
 from pydantic import ValidationError
+
 from starlette.concurrency import run_in_threadpool
 
 from schemas import AnalysisResponse
 
+from database import SessionLocal
+
+from services.database_service import save_analysis
+
 from services.image_validation import (
     validate_image,
-    MAX_FILE_SIZE
+    MAX_FILE_SIZE,
 )
 
 from services.gradcam_service import (
     generate_gradcam,
-    GradCAMError
+    GradCAMError,
+)
+
+from services.storage_service import StorageError
+
+from services.persistent_analysis_service import (
+    analyze_and_store,
+    build_analysis_response,
 )
 
 
@@ -33,15 +46,27 @@ router = APIRouter(
 )
 
 
-def encode_base64(image_bytes: bytes | None) -> str | None:
+# ==============================
+# Metadata-only Persistence
+# ==============================
 
-    if image_bytes is None:
-        return None
+def persist_analysis(
+    response: AnalysisResponse
+) -> str:
 
-    return base64.b64encode(
-        image_bytes
-    ).decode("ascii")
+    with SessionLocal() as db:
 
+        record = save_analysis(
+            db,
+            response
+        )
+
+        return record.id
+
+
+# ==============================
+# Unified AI Analysis Endpoint
+# ==============================
 
 @router.post(
     "/analyze",
@@ -52,34 +77,47 @@ def encode_base64(image_bytes: bytes | None) -> str | None:
         413: {"description": "File too large"},
         415: {"description": "Unsupported media type"},
         500: {"description": "Internal server error"},
-        503: {"description": "Model unavailable"}
+        503: {"description": "Service unavailable"},
     }
 )
 async def analyze(
+
     request: Request,
-    file: UploadFile = File(...)
+
+    response: Response,
+
+    file: UploadFile = File(...),
 ):
 
     start_time = time.perf_counter()
+
+    response.headers["Cache-Control"] = "no-store"
 
     logger.info("Analysis request received")
 
     try:
 
-        # 1. Read uploaded image
+        # 1. Read uploaded image.
+
         contents = await file.read(
             MAX_FILE_SIZE + 1
         )
 
-        # 2. Validate image
+        # 2. Validate uploaded image.
+
         await run_in_threadpool(
+
             validate_image,
+
             filename=file.filename,
+
             content_type=file.content_type,
-            contents=contents
+
+            contents=contents,
         )
 
-        # 3. Retrieve loaded model
+        # 3. Retrieve loaded model.
+
         model = getattr(
             request.app.state,
             "model",
@@ -87,63 +125,112 @@ async def analyze(
         )
 
         if model is None:
+
             raise HTTPException(
+
                 status_code=503,
+
                 detail="Prediction model is unavailable"
             )
 
-        # 4. Generate prediction and Grad-CAM
-        result = await run_in_threadpool(
-            generate_gradcam,
-            model,
-            contents
+        # 4. Retrieve persistence settings.
+
+        history_enabled = getattr(
+            request.app.state,
+            "history_enabled",
+            False
         )
 
-        # 5. Convert PNG bytes into Base64 strings
-        heatmap_base64 = await run_in_threadpool(
-            encode_base64,
-            result["heatmap_png"]
-        )
-
-        overlay_base64 = await run_in_threadpool(
-            encode_base64,
-            result["overlay_png"]
-        )
-
-        # 6. Calculate processing time
-        processing_time = (
-            time.perf_counter() - start_time
-        ) * 1000
-
-        # 7. Build validated response
-        response = AnalysisResponse(
-            prediction=result["prediction"],
-            confidence=result["confidence"],
-            probabilities=result["probabilities"],
-
-            gradcam={
-                "target_class": result["target_class"],
-                "heatmap_available": result["heatmap_available"],
-                "heatmap_base64": heatmap_base64,
-                "overlay_base64": overlay_base64,
-                "width": result["width"],
-                "height": result["height"],
-                "alpha": result["alpha"],
-                "image_format": "PNG"
-            },
-
-            processing_time_ms=round(
-                processing_time,
-                2
+        image_storage_enabled = (
+            history_enabled
+            and getattr(
+                request.app.state,
+                "image_storage_enabled",
+                False
             )
         )
 
+        # 5. Complete persistent analysis.
+
+        if image_storage_enabled:
+
+            model_version = getattr(
+                request.app.state,
+                "model_version",
+                None
+            )
+
+            if not model_version:
+
+                raise HTTPException(
+
+                    status_code=503,
+
+                    detail="Model version is unavailable"
+                )
+
+            result = await run_in_threadpool(
+
+                analyze_and_store,
+
+                model,
+
+                contents,
+
+                file.filename,
+
+                model_version,
+            )
+
+        else:
+
+            # 6. Standard non-cached analysis.
+
+            prediction_result = await run_in_threadpool(
+
+                generate_gradcam,
+
+                model,
+
+                contents,
+            )
+
+            processing_time = (
+                time.perf_counter() - start_time
+            ) * 1000
+
+            result = await run_in_threadpool(
+
+                build_analysis_response,
+
+                prediction_result,
+
+                processing_time,
+            )
+
+            # Save metadata only if enabled.
+
+            if history_enabled:
+
+                result.analysis_id = (
+                    await run_in_threadpool(
+                        persist_analysis,
+                        result
+                    )
+                )
+
+        # 7. Return analysis.
+
+        elapsed_time = (
+            time.perf_counter() - start_time
+        ) * 1000
+
         logger.info(
-            "Analysis completed successfully in %.2f ms",
-            processing_time
+            "Analysis request completed in %.2f ms",
+            elapsed_time
         )
 
-        return response
+        return result
 
     except HTTPException as error:
 
@@ -161,8 +248,25 @@ async def analyze(
         )
 
         raise HTTPException(
+
             status_code=500,
+
             detail="Unable to generate image explanation"
+
+        ) from None
+
+    except (StorageError, FileNotFoundError):
+
+        logger.exception(
+            "Analysis storage operation failed"
+        )
+
+        raise HTTPException(
+
+            status_code=500,
+
+            detail="Unable to access stored analysis images"
+
         ) from None
 
     except ValidationError:
@@ -172,8 +276,11 @@ async def analyze(
         )
 
         raise HTTPException(
+
             status_code=500,
+
             detail="Invalid analysis response"
+
         ) from None
 
     except Exception:
@@ -183,16 +290,21 @@ async def analyze(
         )
 
         raise HTTPException(
+
             status_code=500,
+
             detail="Unable to process analysis request"
+
         ) from None
 
     finally:
 
         try:
+
             await file.close()
 
         except Exception:
+
             logger.exception(
                 "Failed to close uploaded file"
             )

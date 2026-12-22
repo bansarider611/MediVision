@@ -44,3 +44,20 @@ __pycache__/
 /ml/roi/checkpoints/
 /ml/roi/test_outputs/
 /ml/roi/evaluation/
+
+# MediVision local database
+/backend/*.db
+/backend/*.db-*
+/backend/*.sqlite
+/backend/*.sqlite3
+
+# Private medical image storage
+/backend/storage/analyses/*
+!/backend/storage/analyses/.gitkeep
+
+# Windows shortcut files
+*.lnk
+
+/backend/*.db-wal
+/backend/*.db-shm
+/backend/*.db-journal
