@@ -15,10 +15,10 @@ from services.model_loader import load_model
 from services.preprocessing import preprocess_image
 from ml.model import CLASS_NAMES
 
-from test_gradcam_heatmap import normalize_cam
+from tests.test_gradcam_heatmap import normalize_cam
 
 
-BASE_DIR = Path(__file__).resolve().parents[1]
+BASE_DIR = Path(__file__).resolve().parents[2]
 
 IMAGE_PATH = (
     BASE_DIR

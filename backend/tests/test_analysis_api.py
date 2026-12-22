@@ -9,7 +9,7 @@ import httpx
 from PIL import Image
 
 
-BASE_DIR = Path(__file__).resolve().parents[1]
+BASE_DIR = Path(__file__).resolve().parents[2]
 
 BASE_URL = "http://127.0.0.1:8000"
 

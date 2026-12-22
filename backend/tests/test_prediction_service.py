@@ -17,7 +17,7 @@ logging.basicConfig(
 
 
 # Configuration
-BASE_DIR = Path(__file__).resolve().parents[1]
+BASE_DIR = Path(__file__).resolve().parents[2]
 
 TEST_DIR = BASE_DIR / "dataset" / "chest_xray" / "test"
 

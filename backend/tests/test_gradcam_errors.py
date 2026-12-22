@@ -16,7 +16,7 @@ from services.image_validation import validate_image
 from services.gradcam_service import generate_gradcam
 
 
-BASE_DIR = Path(__file__).resolve().parents[1]
+BASE_DIR = Path(__file__).resolve().parents[2]
 
 IMAGE_PATH = (
     BASE_DIR

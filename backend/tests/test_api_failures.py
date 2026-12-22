@@ -8,7 +8,7 @@ from main import app
 from services.prediction_service import PredictionError
 
 
-BASE_DIR = Path(__file__).resolve().parents[1]
+BASE_DIR = Path(__file__).resolve().parents[2]
 
 IMAGE_PATH = (
     BASE_DIR
