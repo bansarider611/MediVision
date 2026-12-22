@@ -1,5 +1,10 @@
-import { apiConfig, isApiConfigured, responseKeys } from '@/lib/config'
-import type { BackendStatus, PredictionResult } from '@/types/analysis'
+import { apiConfig, isApiConfigured } from '@/lib/config'
+
+import type {
+  BackendStatus,
+  PredictionResult,
+  PredictionClass,
+} from '@/types/analysis'
 
 export type ApiErrorKind =
   | 'not-configured'
@@ -68,57 +73,215 @@ export async function checkHealth(signal?: AbortSignal): Promise<BackendStatus> 
   }
 }
 
-function firstValue(source: Record<string, unknown>, keys: readonly string[]): unknown {
-  for (const key of keys) {
-    if (key in source && source[key] !== null && source[key] !== undefined) return source[key]
-  }
-  return undefined
-}
-
-/** Accepts data URLs, absolute URLs, server-relative paths or bare base64. */
-function toImageUrl(value: unknown): string | null {
-  if (typeof value !== 'string' || value.length === 0) return null
-  if (/^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(value)) return value
-  if (/^https?:\/\//i.test(value) || value.startsWith('/')) {
-    try {
-      const candidate = new URL(value, apiConfig.baseUrl + '/')
-      const backend = new URL(apiConfig.baseUrl)
-      return candidate.origin === backend.origin && (candidate.protocol === 'https:' || (candidate.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(candidate.hostname))) ? candidate.href : null
-    } catch { return null }
-  }
-  return /^[A-Za-z0-9+/=\s]+$/.test(value) ? `data:image/png;base64,${value}` : null
-}
-
-/** Only interpret a confidence value after the server scale has been confirmed. */
-function toConfidence(value: unknown): number | null {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return null
-  if (apiConfig.confidenceScale === 'fraction' && value <= 1) return value
-  if (apiConfig.confidenceScale === 'percent' && value <= 100) return value / 100
-  return null
-}
-
 /**
  * The single place that translates the (UNCONFIRMED) backend response into
  * the app's PredictionResult. A response without a class label is rejected —
  * the app never fabricates a prediction.
  */
-export function parsePrediction(raw: unknown): PredictionResult {
-  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
-    throw new ApiError('invalid-response', 'The server response was not a JSON object.')
+
+/** Check whether a value is a JSON object. */
+function isObject(
+  value: unknown
+): value is Record<string, unknown> {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value)
+  )
+}
+
+
+/** Validate a probability between 0 and 1. */
+function isProbability(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isFinite(value) &&
+    value >= 0 &&
+    value <= 1
+  )
+}
+
+
+/** Convert backend Base64 PNG into an image URL. */
+function toPngUrl(value: unknown): string | null {
+  if (
+    typeof value !== 'string' ||
+    value.length === 0 ||
+    !/^[A-Za-z0-9+/]+={0,2}$/.test(value) ||
+    value.length % 4 !== 0 ||
+    !value.startsWith('iVBORw0KGgo')
+  ) {
+    return null
   }
-  const body = raw as Record<string, unknown>
-  const label = firstValue(body, responseKeys.label)
-  if (typeof label !== 'string' || label.trim() === '') {
-    throw new ApiError('invalid-response', 'The server response did not include a predicted class.')
+
+  return `data:image/png;base64,${value}`
+}
+
+
+/** Convert the real FastAPI response into frontend data. */
+export function parsePrediction(
+  raw: unknown
+): PredictionResult {
+
+  if (!isObject(raw)) {
+    throw new ApiError(
+      'invalid-response',
+      'Invalid analysis response.'
+    )
   }
-  const normalized = label.trim().toLowerCase()
-  if (normalized !== 'normal' && normalized !== 'pneumonia') throw new ApiError('invalid-response', 'Unrecognized class label.')
+
+  // 1. Validate predicted class
+
+  const prediction = raw.prediction
+
+  if (
+    prediction !== 'NORMAL' &&
+    prediction !== 'PNEUMONIA'
+  ) {
+    throw new ApiError(
+      'invalid-response',
+      'Unrecognized prediction class.'
+    )
+  }
+
+  // 2. Validate confidence
+
+  const confidence = raw.confidence
+
+  if (!isProbability(confidence)) {
+    throw new ApiError(
+      'invalid-response',
+      'Invalid confidence score.'
+    )
+  }
+
+  // 3. Validate class probabilities
+
+  const probabilities = raw.probabilities
+
+  if (
+    !isObject(probabilities) ||
+    !isProbability(probabilities.NORMAL) ||
+    !isProbability(probabilities.PNEUMONIA)
+  ) {
+    throw new ApiError(
+      'invalid-response',
+      'Invalid class probabilities.'
+    )
+  }
+
+  const normal = probabilities.NORMAL
+  const pneumonia = probabilities.PNEUMONIA
+
+  if (Math.abs(normal + pneumonia - 1) > 0.000001) {
+    throw new ApiError(
+      'invalid-response',
+      'Class probabilities do not sum to one.'
+    )
+  }
+
+  const expectedClass: PredictionClass =
+    normal >= pneumonia ? 'NORMAL' : 'PNEUMONIA'
+
+  if (
+    prediction !== expectedClass ||
+    Math.abs(confidence - Math.max(normal, pneumonia)) > 0.000001
+  ) {
+    throw new ApiError(
+      'invalid-response',
+      'Inconsistent prediction response.'
+    )
+  }
+
+  // 4. Validate Grad-CAM response
+
+  const gradcam = raw.gradcam
+
+  if (
+    !isObject(gradcam) ||
+    gradcam.target_class !== prediction ||
+    typeof gradcam.heatmap_available !== 'boolean' ||
+    gradcam.image_format !== 'PNG'
+  ) {
+    throw new ApiError(
+      'invalid-response',
+      'Invalid Grad-CAM response.'
+    )
+  }
+
+  const heatmapUrl = toPngUrl(gradcam.heatmap_base64)
+  const overlayUrl = toPngUrl(gradcam.overlay_base64)
+
+  if (
+    !overlayUrl ||
+    (gradcam.heatmap_available && !heatmapUrl) ||
+    (!gradcam.heatmap_available &&
+      gradcam.heatmap_base64 !== null)
+  ) {
+    throw new ApiError(
+      'invalid-response',
+      'Invalid Grad-CAM image data.'
+    )
+  }
+
+  // 5. Validate processing time
+
+  const processingTime = raw.processing_time_ms
+
+  if (
+    typeof processingTime !== 'number' ||
+    !Number.isFinite(processingTime) ||
+    processingTime < 0
+  ) {
+    throw new ApiError(
+      'invalid-response',
+      'Invalid processing time.'
+    )
+  }
+
+  // 6. Validate disclaimer
+
+  if (
+    typeof raw.disclaimer !== 'string' ||
+    raw.disclaimer.trim() === ''
+  ) {
+    throw new ApiError(
+      'invalid-response',
+      'Missing analysis disclaimer.'
+    )
+  }
+
+  // 7. Return frontend-friendly result
+
   return {
-    label: normalized === 'normal' ? 'Normal' : 'Pneumonia',
-    confidence: toConfidence(firstValue(body, responseKeys.confidence)),
-    gradcamUrl: toImageUrl(firstValue(body, responseKeys.gradcam)),
+    label:
+      prediction === 'NORMAL'
+        ? 'Normal'
+        : 'Pneumonia',
+
+    confidence,
+
+    probabilities: {
+      NORMAL: normal,
+      PNEUMONIA: pneumonia,
+    },
+
+    gradcamUrl:
+      gradcam.heatmap_available ? overlayUrl : null,
+
+    heatmapUrl,
+    overlayUrl,
+
+    targetClass: prediction,
+
+    heatmapAvailable: gradcam.heatmap_available,
+
+    processingTimeMs: processingTime,
+
+    disclaimer: raw.disclaimer,
   }
 }
+
 
 async function readErrorDetail(response: Response): Promise<string | undefined> {
   try {

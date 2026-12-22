@@ -1,13 +1,51 @@
-/** Normalised prediction. Every field comes from the real API response. */
-export interface PredictionResult {
-  /** Class label exactly as returned by the API. */
-  label: string
-  /** Model output score in the range 0–1, or null if the API did not provide it. */
-  confidence: number | null
-  /** Image URL (data URL or http URL) of the Grad-CAM visualisation, if returned. */
-  gradcamUrl: string | null
+
+/** Supported model prediction classes. */
+export type PredictionClass = 'NORMAL' | 'PNEUMONIA'
+
+/** Class probabilities returned by FastAPI. */
+export interface ClassProbabilities {
+  NORMAL: number
+  PNEUMONIA: number
 }
 
+/** Grad-CAM response from the backend. */
+export interface GradCAMResponse {
+  target_class: PredictionClass
+  heatmap_available: boolean
+  heatmap_base64: string | null
+  overlay_base64: string
+  width: number
+  height: number
+  alpha: number
+  image_format: 'PNG'
+}
+
+/** Complete response from POST /analyze. */
+export interface AnalysisResponse {
+  prediction: PredictionClass
+  confidence: number
+  probabilities: ClassProbabilities
+  gradcam: GradCAMResponse
+  processing_time_ms: number
+  disclaimer: string
+}
+
+/** Normalized prediction used by the frontend. */
+export interface PredictionResult {
+  label: string
+  confidence: number | null
+  gradcamUrl: string | null
+
+  probabilities?: ClassProbabilities
+  heatmapUrl?: string | null
+  overlayUrl?: string | null
+  targetClass?: PredictionClass
+  heatmapAvailable?: boolean
+  processingTimeMs?: number
+  disclaimer?: string
+}
+
+/** Analysis record stored in the current session. */
 export interface AnalysisRecord {
   id: string
   createdAt: number
@@ -15,9 +53,14 @@ export interface AnalysisRecord {
   fileSize: number
   width: number
   height: number
-  /** Object URL of the uploaded image. Lives in memory only. */
   imageUrl: string
   result: PredictionResult
 }
 
-export type BackendStatus = 'not-configured' | 'unchecked' | 'checking' | 'online' | 'offline'
+/** Backend connectivity status. */
+export type BackendStatus =
+  | 'not-configured'
+  | 'unchecked'
+  | 'checking'
+  | 'online'
+  | 'offline'
