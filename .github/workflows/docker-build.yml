@@ -1,0 +1,230 @@
+name: MediVision Docker Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish verified image to GHCR"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE_NAME: ghcr.io/bansarider611/medivision-backend
+
+jobs:
+  build-and-test:
+
+    name: Build and test backend container
+
+    runs-on: ubuntu-latest
+
+    timeout-minutes: 30
+
+    steps:
+
+      # 1. Download repository source code
+
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Build the backend Docker image
+
+      - name: Build Docker image
+        run: |
+          docker build \
+            --platform linux/amd64 \
+            --tag "$IMAGE_NAME:latest" \
+            --tag "$IMAGE_NAME:$GITHUB_SHA" \
+            .
+
+      # 3. Display image information
+
+      - name: Inspect Docker image
+        run: |
+          docker image ls "$IMAGE_NAME"
+
+          docker image inspect "$IMAGE_NAME:latest" \
+            --format='Architecture: {{.Architecture}}'
+
+          docker image inspect "$IMAGE_NAME:latest" \
+            --format='Operating system: {{.Os}}'
+
+          docker image inspect "$IMAGE_NAME:latest" \
+            --format='Container user: {{.Config.User}}'
+
+      # 4. Verify excluded files
+
+      - name: Verify container security
+        run: |
+          docker run --rm \
+            --network none \
+            --entrypoint python \
+            "$IMAGE_NAME:latest" \
+            -c "
+          from pathlib import Path
+          import os
+
+          root = Path('/app')
+
+          forbidden_extensions = {
+              '.pth', '.pt', '.db',
+              '.sqlite', '.sqlite3'
+          }
+
+          forbidden_files = [
+              str(p)
+              for p in root.rglob('*')
+              if p.is_file() and (
+                  p.suffix.lower() in forbidden_extensions
+                  or p.name == '.env'
+                  or p.name.startswith('.env.')
+              )
+          ]
+
+          assert not forbidden_files, forbidden_files
+          assert not os.getenv('HF_TOKEN')
+          assert os.getuid() != 0
+
+          print('PASS: No model weights or database files')
+          print('PASS: No environment files')
+          print('PASS: No Hugging Face token')
+          print('PASS: Non-root container user')
+          "
+
+      # 5. Verify production dependencies
+
+      - name: Check dependencies
+        run: |
+          docker run --rm \
+            --network none \
+            --entrypoint python \
+            "$IMAGE_NAME:latest" \
+            -m pip check
+
+      # 6. Verify Linux imports
+
+      - name: Test Python imports
+        run: |
+          docker run --rm \
+            --network none \
+            --entrypoint python \
+            "$IMAGE_NAME:latest" \
+            -c "
+          import torch
+          import torchvision
+          import cv2
+          import numpy
+          import fastapi
+          import sqlalchemy
+          import huggingface_hub
+
+          assert not torch.cuda.is_available()
+
+          print('PyTorch:', torch.__version__)
+          print('Torchvision:', torchvision.__version__)
+          print('OpenCV:', cv2.__version__)
+          print('PASS: CPU-only environment')
+          print('PASS: All production imports')
+          "
+
+      # 7. Test model architecture within Azure resource limits
+
+      - name: Test DenseNet121 forward and backward pass
+        run: |
+          docker run --rm \
+            --network none \
+            --memory=2g \
+            --memory-swap=2g \
+            --cpus=1 \
+            --entrypoint python \
+            "$IMAGE_NAME:latest" \
+            -c "
+          import sys
+          import torch
+
+          sys.path.insert(0, '/app')
+
+          from ml.model import create_model
+
+          torch.set_num_threads(1)
+
+          model = create_model(
+              pretrained=False,
+              freeze_backbone=True
+          )
+
+          model.eval()
+
+          image = torch.randn(
+              1, 3, 224, 224,
+              requires_grad=True
+          )
+
+          output = model(image)
+
+          assert output.shape == (1, 2)
+          assert torch.isfinite(output).all()
+
+          output[0, 1].backward()
+
+          assert image.grad is not None
+          assert torch.isfinite(image.grad).all()
+
+          print('PASS: DenseNet121 architecture')
+          print('PASS: Forward pass')
+          print('PASS: Backward pass')
+          print('PASS: Synthetic test within 2 GB limit')
+          "
+
+      # 8. Verify FastAPI application imports
+
+      - name: Verify FastAPI application
+        run: |
+          docker run --rm \
+            --network none \
+            --entrypoint python \
+            "$IMAGE_NAME:latest" \
+            -c "
+          from main import app
+
+          paths = [route.path for route in app.routes]
+
+          assert '/' in paths
+          assert '/analyze' in paths
+
+          print('Available routes:', paths)
+          print('PASS: FastAPI application imported')
+          "
+
+      # 9. Authenticate only when publishing is requested
+
+      - name: Login to GitHub Container Registry
+        if: ${{ inputs.publish }}
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$GHCR_TOKEN" | docker login ghcr.io \
+            --username "${{ github.actor }}" \
+            --password-stdin
+
+      # 10. Publish the verified Docker image
+
+      - name: Publish Docker image
+        if: ${{ inputs.publish }}
+        run: |
+          docker push "$IMAGE_NAME:latest"
+          docker push "$IMAGE_NAME:$GITHUB_SHA"
+
+      - name: Build summary
+        run: |
+          echo "===================================="
+          echo "MEDIVISION DOCKER CHECKS PASSED"
+          echo "===================================="
+          echo "Image: $IMAGE_NAME:latest"
+          echo "Commit: $GITHUB_SHA"
+          echo "Publishing requested: ${{ inputs.publish }}"
