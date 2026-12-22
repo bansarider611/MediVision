@@ -30,7 +30,6 @@ APP_ENV = os.getenv(
 if APP_ENV not in {"development", "production"}:
     raise ValueError("Invalid MEDIVISION_ENV")
 
-
 IS_PRODUCTION = APP_ENV == "production"
 
 
@@ -47,6 +46,24 @@ MODEL_PATH = Path(
         )
     )
 ).expanduser().resolve()
+
+
+# Hugging Face model configuration
+
+HF_MODEL_REPO = "bansarider611/medivision-densenet121"
+
+HF_MODEL_FILENAME = "best_model.pth"
+
+HF_MODEL_REVISION = (
+    "a31f252c284680feedd8f5f714d6fe8ff6018223"
+)
+
+MODEL_SHA256 = (
+    "e5c2220b58178cb4f17c86b271d4b890f"
+    "a6251074c388713d5712c5eeba81565"
+)
+
+MODEL_DOWNLOAD_ENABLED = IS_PRODUCTION
 
 
 # CORS configuration
@@ -90,6 +107,7 @@ IMAGE_STORAGE_ENABLED = (
         "MEDIVISION_ENABLE_IMAGE_STORAGE"
     )
 )
+
 
 # Public API safety configuration
 

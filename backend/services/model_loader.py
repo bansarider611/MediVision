@@ -6,6 +6,10 @@ import torch.nn as nn
 
 from config import BASE_DIR, MODEL_PATH
 
+from services.model_downloader import (
+    ensure_model_checkpoint
+)
+
 
 # Make the ML module accessible
 
@@ -24,15 +28,11 @@ logger = logging.getLogger(__name__)
 
 def load_model() -> nn.Module:
     """
-    Load the trained DenseNet121 model
-    for CPU inference.
+    Verify and load the trained DenseNet121
+    model for CPU inference.
     """
 
-    if not MODEL_PATH.is_file():
-
-        raise FileNotFoundError(
-            f"Model checkpoint not found: {MODEL_PATH}"
-        )
+    checkpoint_path = ensure_model_checkpoint()
 
     logger.info("Loading DenseNet121 model")
 
@@ -42,7 +42,7 @@ def load_model() -> nn.Module:
     )
 
     state_dict = torch.load(
-        MODEL_PATH,
+        checkpoint_path,
         map_location=DEVICE,
         weights_only=True
     )
