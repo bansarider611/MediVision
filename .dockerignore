@@ -1,0 +1,49 @@
+# Deny everything by default
+**
+
+# Required Docker configuration
+!Dockerfile
+!.dockerignore
+
+# Required backend files
+!backend/
+!backend/config.py
+!backend/main.py
+!backend/database.py
+!backend/models.py
+!backend/schemas.py
+!backend/requirements.prod.txt
+
+# API routers
+!backend/routers/
+!backend/routers/**/*.py
+
+# Backend services
+!backend/services/
+!backend/services/**/*.py
+
+# Safety middleware
+!backend/middleware/
+!backend/middleware/**/*.py
+
+# Model architecture
+!ml/
+!ml/model.py
+
+# Explicit security exclusions
+**/.env
+**/.env.*
+**/__pycache__/
+**/*.pyc
+**/*.pth
+**/*.pt
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite3
+**/venv/
+**/node_modules/
+**/storage/
+**/uploads/
+**/tests/
+**/.git/
