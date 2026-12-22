@@ -183,6 +183,8 @@ jobs:
 
       # 8. Verify FastAPI application imports
 
+          # 8. Verify FastAPI application imports
+
       - name: Verify FastAPI application
         run: |
           docker run --rm \
@@ -192,12 +194,16 @@ jobs:
             -c "
           from main import app
 
-          paths = [route.path for route in app.routes]
+          paths = app.openapi()['paths']
 
           assert '/' in paths
           assert '/analyze' in paths
+          assert 'get' in paths['/']
+          assert 'post' in paths['/analyze']
 
-          print('Available routes:', paths)
+          print('Available routes:', list(paths.keys()))
+          print('PASS: Health endpoint registered')
+          print('PASS: Analysis endpoint registered')
           print('PASS: FastAPI application imported')
           "
 
