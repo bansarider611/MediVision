@@ -5,9 +5,6 @@ LABEL org.opencontainers.image.description="MediVision FastAPI AI Analysis Backe
 
 # Application environment
 ENV PYTHONDONTWRITEBYTECODE=1 \
-
-# Application environment
-ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
     MEDIVISION_ENV=production \
