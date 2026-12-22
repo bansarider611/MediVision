@@ -1,5 +1,11 @@
 FROM python:3.13-slim
 
+LABEL org.opencontainers.image.source="https://github.com/bansarider611/MediVision"
+LABEL org.opencontainers.image.description="MediVision FastAPI AI Analysis Backend"
+
+# Application environment
+ENV PYTHONDONTWRITEBYTECODE=1 \
+
 # Application environment
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
