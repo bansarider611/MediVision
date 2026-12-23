@@ -1,59 +1,100 @@
-Loading original chest X-ray manifests...
-test: 618 chest X-rays
-val: 1035 chest X-rays
-train: 4171 chest X-rays
+from pathlib import Path
 
-Collecting negative images...
-Exact duplicates removed: 5
-Invalid images removed: 0
+path = Path("/content/MediVision/ml/detector/verify_dataset.py")
 
-Splitting negative images...
-documents/charts: train=70, val=15, test=15
-documents/documents: train=70, val=15, test=15
-documents/posters: train=70, val=15, test=15
-documents/screenshots: train=70, val=15, test=15
-documents/tables: train=70, val=15, test=15
-medical/bone_xrays/ElbowLat: train=280, val=60, test=60
-medical/bone_xrays/FootBones: train=244, val=52, test=54
-medical/bone_xrays/HandBones: train=65, val=13, test=15
-medical/bone_xrays/HipRay: train=70, val=15, test=16
-medical/bone_xrays/LowerLimbs: train=39, val=8, test=9
-medical/breastmnist: train=280, val=60, test=60
-medical/organamnist: train=270, val=58, test=59
-medical/organcmnist: train=280, val=60, test=60
-medical/organsmnist: train=280, val=60, test=60
-medical/retinamnist: train=280, val=60, test=60
-photos/cifar10: train=1400, val=300, test=300
-photos/pets: train=700, val=150, test=150
-synthetic/gradient: train=70, val=15, test=15
-synthetic/noise: train=70, val=15, test=15
-synthetic/pattern: train=70, val=15, test=15
-synthetic/shapes: train=70, val=15, test=15
-synthetic/solid: train=66, val=14, test=15
+code = '''import hashlib
+import pandas as pd
+from PIL import Image
 
-Checking split overlap...
-train - val: 0 duplicates
-train - test: 0 duplicates
-val - test: 0 duplicates
+from ml.detector.config import ROOT, MANIFEST_DIR, CLASS_TO_IDX
 
-Final dataset summary
-============================================================
 
-TRAIN
-Chest X-rays : 4171
-Invalid      : 4884
-Total        : 9055
+def verify_manifest(split):
+    manifest = MANIFEST_DIR / f"{split}.csv"
+    if not manifest.is_file():
+        raise FileNotFoundError(manifest)
 
-VAL
-Chest X-rays : 1035
-Invalid      : 1045
-Total        : 2080
+    df = pd.read_csv(manifest)
+    required = {
+        "image_path", "label", "class_name",
+        "source", "split", "image_hash"
+    }
 
-TEST
-Chest X-rays : 618
-Invalid      : 1053
-Total        : 1671
+    assert required.issubset(df.columns)
+    assert not df.isnull().any().any()
+    assert not df["image_path"].duplicated().any()
+    assert not df["image_hash"].duplicated().any()
+    assert set(df["label"]) == {0, 1}
+    assert (df["split"] == split).all()
 
-============================================================
-Total detector images: 12806
-Dataset preparation completed!
+    errors = []
+
+    for row in df.itertuples(index=False):
+        path = ROOT / row.image_path
+
+        try:
+            assert path.is_file(), "File missing"
+            assert CLASS_TO_IDX[row.class_name] == row.label, "Incorrect class mapping"
+
+            digest = hashlib.sha256()
+            with open(path, "rb") as image_file:
+                for chunk in iter(lambda: image_file.read(1024 * 1024), b""):
+                    digest.update(chunk)
+
+            assert digest.hexdigest() == row.image_hash, "Image hash mismatch"
+
+            with Image.open(path) as image:
+                image.load()
+                assert image.width > 0 and image.height > 0
+
+        except Exception as error:
+            errors.append((row.image_path, str(error)))
+
+    print(f"\\\\n{split.upper()}")
+    print(f"Images checked : {len(df)}")
+    print(f"Chest X-rays   : {(df.label == 1).sum()}")
+    print(f"Invalid images : {(df.label == 0).sum()}")
+    print(f"Errors         : {len(errors)}")
+
+    for image_path, error in errors[:10]:
+        print(f"ERROR: {image_path} - {error}")
+
+    if errors:
+        raise RuntimeError(f"{split} verification failed")
+
+    print("Verification: PASSED")
+    return df
+
+
+def main():
+    print("MEDIVISION - DETECTOR DATASET VERIFICATION")
+
+    datasets = {}
+    for split in ["train", "val", "test"]:
+        datasets[split] = verify_manifest(split)
+
+    print("\\\\nCross-split verification:")
+
+    for first, second in [
+        ("train", "val"),
+        ("train", "test"),
+        ("val", "test")
+    ]:
+        overlap = (
+            set(datasets[first]["image_hash"])
+            & set(datasets[second]["image_hash"])
+        )
+        assert not overlap, "Duplicate leakage detected"
+        print(f"{first} - {second}: PASSED")
+
+    total = sum(len(df) for df in datasets.values())
+    print(f"\\\\nTotal verified images: {total}")
+    print("ALL DATASET CHECKS PASSED")
+
+
+if __name__ == "__main__":
+    main()
+'''
+
+path.write_text(code, encoding="utf-8")
+print("Verification script repaired!")
