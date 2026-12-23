@@ -1,3 +1,4 @@
+import hashlib
 from pathlib import Path
 
 path = Path("/content/MediVision/ml/detector/verify_dataset.py")
